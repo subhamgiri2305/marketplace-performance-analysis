@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marketplace performance analysis</title>
+<meta name="description" content="What drives late deliveries, poor reviews and repeat orders on a marketplace. SQL analysis of 96,470 orders.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>1 in 15 orders arrives late, and those orders bring a third of all poor reviews</h1>
+  <p class="lead" id="lead"></p>
+
+  <div class="controls"><label>Customer state<select id="state"></select></label></div>
+  <section class="kpis" id="kpis" aria-live="polite"></section>
+
+  <div class="grid">
+    <section class="panel wide">
+      <h2 id="trend-title"></h2>
+      <p class="note">Share of delivered orders that arrived after the promised date, by month of purchase.</p>
+      <div id="trend"></div>
+      <details><summary>Show the numbers</summary><div class="scroll" id="trend-table"></div></details>
+    </section>
+    <section class="panel">
+      <h2>Reviews fall sharply once an order is more than 3 days late</h2>
+      <p class="note">Share of orders rated 1 or 2 stars. All states.</p>
+      <div id="delay"></div>
+    </section>
+    <section class="panel">
+      <h2>Most late orders left the seller on time</h2>
+      <p class="note">Share of late orders, by whether the seller met the handover deadline. All states.</p>
+      <div id="source"></div>
+      <p class="note" style="margin-top:12px">The delay usually starts after handover, so penalising sellers alone would miss most of it.</p>
+    </section>
+    <section class="panel">
+      <h2>Bahia and Rio de Janeiro have the highest late rates</h2>
+      <p class="note">Late rate in the 8 states with the most orders.</p>
+      <div id="states"></div>
+    </section>
+    <section class="panel">
+      <h2>Office furniture gets poor reviews even when it arrives on time</h2>
+      <p class="note">Share rated 1 or 2 stars, on-time orders only. Categories with 1,000+ orders.</p>
+      <div id="category"></div>
+    </section>
+    <section class="panel wide">
+      <h2>What I would do</h2>
+      <ol id="actions"></ol>
+    </section>
+    <section class="panel wide">
+      <h2>Sellers to contact first</h2>
+      <p class="note">Sellers with 50+ orders who most often miss the handover deadline. IDs are anonymous in the source data.</p>
+      <div class="scroll" id="sellers"></div>
+    </section>
+  </div>
+  <footer>
+    <p>Independent project by Subham Giri using public data from Olist, a Brazilian marketplace (September 2016 to August 2018). The state filter and monthly chart start in January 2017, because 2016 has only a few hundred orders. These are patterns in past data, not proof of cause. Money is in Brazilian reais (R$).</p>
+    <p><a href="https://github.com/subhamgiri2305/marketplace-performance-analysis">SQL and method on GitHub</a></p>
+  </footer>
+</main>
+<script src="data.js"></script>
+<script src="charts.js"></script>
+<script>
+const D = window.DATA, $ = id => document.getElementById(id);
+const pct = v => (v * 100).toFixed(1) + "%", pct0 = v => Math.round(v * 100) + "%", num = v => Math.round(v).toLocaleString("en-US");
+const NAMES = { SP: "São Paulo", RJ: "Rio de Janeiro", MG: "Minas Gerais", RS: "Rio Grande do Sul", PR: "Paraná", SC: "Santa Catarina", BA: "Bahia", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás", PE: "Pernambuco", CE: "Ceará", PA: "Pará", MT: "Mato Grosso", MA: "Maranhão", MS: "Mato Grosso do Sul", PB: "Paraíba", PI: "Piauí", RN: "Rio Grande do Norte", AL: "Alagoas", SE: "Sergipe", TO: "Tocantins", RO: "Rondônia", AM: "Amazonas", AC: "Acre", AP: "Amapá", RR: "Roraima" };
+const sum = (rows, key) => rows.reduce((t, r) => t + r[key], 0);
+const group = (rows, key) => Object.entries(rows.reduce((g, r) => ((g[r[key]] ||= []).push(r), g), {}));
+const months = [...new Set(D.state_month.map(r => r.month))].sort();
+const states = group(D.state_month, "customer_state").map(([code, rows]) => ({ code, orders: sum(rows, "orders"), late: sum(rows, "late_orders") / sum(rows, "orders") })).sort((a, b) => b.orders - a.orders);
+const opp = D.opportunity[0], over = D.overview[0], onTime = D.delay_source.find(r => r.source.includes("on time"));
+
+$("lead").textContent = `Only ${pct(over.late_rate)} of orders arrive late, but they produce ${pct0(opp.low_reviews_on_late_orders / opp.low_reviews)} of all 1 and 2 star reviews. This page looks at ${num(over.orders)} delivered orders to find where the delay starts and what to fix first.`;
+$("state").append(new Option("All states", ""), ...states.map(s => new Option(NAMES[s.code] || s.code, s.code)));
+
+function draw() {
+  const code = $("state").value, rows = D.state_month.filter(r => !code || r.customer_state === code);
+  const orders = sum(rows, "orders");
+  $("kpis").innerHTML = [["Delivered orders", num(orders)], ["Item sales", "R$ " + (sum(rows, "item_value") / 1e6).toFixed(2) + "M"], ["Late rate", pct(sum(rows, "late_orders") / orders)], ["Rated 1–2 stars", pct(sum(rows, "low_reviews") / sum(rows, "reviewed"))], ["Average delivery", (sum(rows, "delivery_days") / orders).toFixed(1) + " days"]].map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join("");
+  const byMonth = months.map(m => { const r = rows.filter(x => x.month === m); return { month: m, orders: sum(r, "orders"), late: r.length ? sum(r, "late_orders") / sum(r, "orders") : null }; });
+  const peak = byMonth.filter(m => m.orders >= 30).sort((a, b) => b.late - a.late)[0];
+  const label = m => new Date(m + "-15").toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+  $("trend-title").textContent = peak ? `Late deliveries peaked at ${pct0(peak.late)} in ${label(peak.month)}` : "Late deliveries by month";
+  lineChart($("trend"), byMonth.map(m => label(m.month)), [{ name: "Late rate", color: "var(--series-1)", values: byMonth.map(m => m.late) }], pct0);
+  table($("trend-table"), [{ name: "Month", get: r => label(r.month) }, { name: "Orders", get: r => num(r.orders) }, { name: "Late rate", get: r => r.late === null ? "–" : pct(r.late) }], byMonth);
+}
+
+function drawFixed() {
+  barChart($("delay"), D.delay_vs_reviews.map(r => ({ name: r.delay, value: r.low_review_rate, muted: r.delay === "On time", detail: `${pct(r.low_review_rate)} low reviews\n${num(r.orders)} orders, ${r.avg_review.toFixed(2)} stars on average` })), pct0);
+  barChart($("source"), D.delay_source.map(r => ({ name: r.source.replace("Seller handed over", "Handed over"), value: r.share, muted: r.source.endsWith("late"), detail: `${num(r.late_orders)} late orders` })), pct0);
+  barChart($("states"), states.slice(0, 8).sort((a, b) => b.late - a.late).map(s => ({ name: NAMES[s.code], value: s.late, muted: !["RJ", "BA"].includes(s.code), detail: `${pct(s.late)} late\n${num(s.orders)} orders` })), pct);
+  barChart($("category"), D.category.slice(0, 8).map((r, i) => ({ name: r.category, value: r.low_review_rate, muted: i > 0, detail: `${pct(r.low_review_rate)} low reviews\n${num(r.orders)} on-time orders` })), pct);
+}
+
+const repeat = D.repeat_purchase, late = repeat.find(r => r.first_order.endsWith("late")), ok = repeat.find(r => r.first_order.endsWith("on time")), con = D.seller_concentration[0];
+[
+  `Start with delivery partners on routes to Rio de Janeiro and Bahia. ${pct0(onTime.share)} of late orders were handed over on time, so the delay began after the seller's part.`,
+  "Plan extra capacity, or promise later dates, before peaks. Late rates jumped in November 2017 and again in February and March 2018.",
+  `Contact the sellers listed below. Sellers cause the smaller share of delays, but a few miss the deadline on more than half their orders.`,
+  `Aim for up to ${num(opp.avoidable_low_reviews)} fewer low reviews (${pct0(opp.avoidable_share)} of the total). That is the gap between late orders and on-time orders in the same state, so treat it as an upper limit.`,
+  `Do not expect delivery fixes to bring customers back. Only ${pct(ok.repeat_rate)} return within 180 days after an on-time first order and ${pct(late.repeat_rate)} after a late one, which is too close to call.`,
+  `Protect the largest sellers. The top 10% bring in ${pct0(con.top_10pct_share)} of sales.`,
+].forEach(text => { const li = document.createElement("li"); li.textContent = text; $("actions").append(li); });
+table($("sellers"), [{ name: "Seller", get: r => r.seller_id.slice(0, 8) }, { name: "Orders", get: r => num(r.orders) }, { name: "Missed handover", get: r => pct0(r.missed_handover_rate) }, { name: "Late", get: r => pct0(r.late_rate) }, { name: "Rated 1–2 stars", get: r => pct0(r.low_review_rate) }], D.seller_watchlist);
+$("state").addEventListener("change", draw);
+let timer; addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(() => { draw(); drawFixed(); }, 150); });
+draw(); drawFixed();
+</script>
+</body>
+</html>
