@@ -32,7 +32,7 @@ If late orders were reviewed like on-time ones in the same state, there would be
 | Test the reasoning | [`notebooks/analysis.ipynb`](notebooks/analysis.ipynb) |
 | Show the results | [`docs/`](docs) |
 
-The SQL uses joins, CTEs, window functions and cohort logic. It runs on [DuckDB](https://duckdb.org), which needs no server.
+The SQL runs on [DuckDB](https://duckdb.org), which needs no server.
 
 ## Run it
 
